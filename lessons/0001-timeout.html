@@ -3,64 +3,83 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>第一课 · 提交超时，数据库里有几张工单？</title>
+  <title>第一课 · 提交超时了，工单建好了吗？</title>
   <link rel="stylesheet" href="../assets/course.css">
 </head>
 <body>
 <main>
-  <nav aria-label="课程导航"><a href="../reference/roadmap.html">返回 12 周路线</a><a href="#exercise">跳到评审练习</a></nav>
+  <nav aria-label="课程导航"><a href="../reference/roadmap.html">返回学习路线</a><a href="#exercise">跳到练习</a></nav>
   <header>
-    <p class="meta">第 1 课 · HTTP 与写入结果 · 约 20 分钟</p>
-    <h1>提交超时，数据库里有几张工单？</h1>
-    <p class="lead">你正在评审一处改动。为了让提交更顺畅，agent 给“创建工单”加了自动重试。读完这节课，你要能决定这段改动能否合并，并给出一个能判定对错的验收用例。</p>
+    <p class="meta">第 1 课 · 约 20 分钟 · 这节课不用装软件</p>
+    <h1>提交超时了，工单建好了吗？</h1>
+    <p class="lead">办公室的打印机坏了。你填好报修单，点了“提交”，页面转了一会儿，只说“请求超时”。同事提议让页面自动再发一次，省得用户再点。你会同意改这段代码吗？</p>
   </header>
 
-  <h2>先读一条有完整证据的时间线</h2>
-  <p>浏览器发出 <code>POST /tickets</code>。网关把请求转给服务。服务创建工单，要等数据库提交事务后才返回 <code>201 Created</code>。事务提交表示本次写入已生效。</p>
-  <pre aria-label="示例请求时间线">09:00:00.000  浏览器  提交“打印机离线”
-09:00:00.080  数据库  提交成功，工单编号 T-41
-09:00:00.090  服务    准备返回 201 和 T-41
-09:00:00.100  网络    连接中断，浏览器没有收到响应</pre>
-  <p>此时用户看到提交失败，客服刷新列表却能看到 T-41。你有把握知道创建成功，是因为看到了数据库提交记录。另一次连接如果在请求到达服务前就断开，用户也可能看到同样的界面，那次写入则根本没发生。</p>
-  <p>网关返回 <code>504</code> 的含义是它等上游响应超时。数据库的事务有自己的生命周期。判定一笔业务写入，要追到这次操作对应的数据。<a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5">RFC 9110 §15.6.5</a> · <a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL 事务教程</a></p>
+  <h2>先看一次报修经过了谁</h2>
+  <p>浏览器发出 <code>POST /tickets</code>，意思是“请新建一张工单”。中间有一层网关，负责把请求转给工单服务，再把答复送回浏览器。工单服务负责把报修内容存进数据库。</p>
+  <ol>
+    <li>你点“提交”，工单服务收到“打印机离线”这条报修。</li>
+    <li>数据库保存成功，工单编号是 <strong>T-41</strong>。后端把这一步叫作“事务已提交”。你在页面上点“提交”和数据库完成这一步，中间隔着一段时间。</li>
+    <li>工单服务准备回复 <code>201 Created</code>（已创建），并把 T-41 告诉你。</li>
+    <li>回复途中连接断了。页面没拿到编号，客服刷新列表，却已经能看到 T-41。</li>
+  </ol>
+  <p>换个顺序想想。假如连接在第一步就断了，请求压根没到工单服务，这次报修就一张单也没建。两次你都没收到成功消息，数据库里的结果却不同。</p>
 
-  <h2 id="exercise">现在由你评审</h2>
-  <p>另一名用户点了一次“提交”。第一次尝试的服务日志只有“开始创建”，网关记录了 504。日志在这里中断，你还没查数据库。agent 给客户端加了下面的逻辑。每次到达服务的创建请求都会插入一行并分配新编号。</p>
-  <pre aria-label="待评审的 TypeScript 代码"><code>async function createTicket(draft: TicketDraft) {
+  <h2 id="exercise">换你来判断</h2>
+  <p>现在看另一张报修单。工单服务的最后一条日志写着“开始创建”。过了一会儿，网关给浏览器回了 <code>504 Gateway Timeout</code>。意思是网关等答复等得太久，先给浏览器回了超时。你手上只有这两条记录。</p>
+  <form id="decision">
+    <fieldset>
+      <legend>此时能确定工单建好了吗？</legend>
+      <label><input type="radio" name="state" value="committed" required> 建好了，日志里写了“开始创建”。</label>
+      <label><input type="radio" name="state" value="rolledback" required> 没建好，网关已经报错了。</label>
+      <label><input type="radio" name="state" value="unknown" required> 还说不准，得查这次报修的保存结果。</label>
+      <button type="submit">看看判断对不对</button>
+      <p class="feedback" role="status" aria-live="polite" id="feedback"></p>
+    </fieldset>
+  </form>
+  <noscript><p>这两条记录只告诉你服务开始了、网关等超时了。要知道工单有没有建好，还得核对数据库里这次报修的记录。</p></noscript>
+
+  <h2>页面自动再发一次，会发生什么？</h2>
+  <p>同事打算加上下面这段代码。这里的 <code>postTicket</code> 每调用一次就发一次创建请求，收到 HTTP 回复后，可以用 <code>status</code> 读到状态码。现在的服务每成功处理一次请求，就新建一张单。</p>
+  <pre aria-label="等待超时就再发一次请求的代码"><code>async function createTicket(draft: TicketDraft) {
   const first = await postTicket(draft)
   if (first.status === 504) {
     return postTicket(draft)
   }
   return first
 }</code></pre>
-  <p class="meta"><code>postTicket</code> 是项目封装，收到 HTTP 响应时返回含状态码的对象。这里专看第一次收到 504 的分支。</p>
-  <form id="decision">
-    <fieldset>
-      <legend>第二次请求发出前，现有证据支持哪项判断？</legend>
-      <label><input type="radio" name="state" value="rolledback" required> 网关已经返回错误，第一次写入已回滚。</label>
-      <label><input type="radio" name="state" value="unknown" required> 第一次写入的结果仍待核实，可能已经创建。</label>
-      <label><input type="radio" name="state" value="committed" required> 服务已经开始创建，第一次写入已提交。</label>
-      <button type="submit">检查判断</button>
-      <p class="feedback" role="status" aria-live="polite" id="feedback"></p>
-    </fieldset>
-  </form>
-  <noscript><p>可在纸上勾选判断。完成后对照上面的时间线，圈出能证明事务提交的那一行，再检查练习中有没有这条证据。</p></noscript>
+  <p>顺着代码走一遍。第一次请求已经建好了 T-41，回复晚了，网关回了 504。代码进入 <code>if</code>，又发一次相同的报修。这回很快就成功了，页面显示 T-42。<strong>用户只报修了一次，客服却收到了两张单。</strong>只检查最后一次请求有没有成功，就会漏掉这个问题。</p>
 
-  <h3>给这段改动留一条评审意见</h3>
-  <p>请用四句话回复代码作者。第一句决定能否合并。第二句写一个会产生错误结果的事件顺序。第三句约定同一次业务提交如何被重复识别。第四句说明怎样制造该情况、最后查什么，以及什么结果算通过。</p>
-  <aside><strong>需要提示时</strong><p>同一个人确实可以连续报修两台同型号打印机。相同正文无法替你判断提交意图。考虑由客户端在一次提交开始时生成稳定的操作标识，每次网络尝试复用它，再想想两条请求同时到达时，哪一层能守住唯一性。</p></aside>
-  <p><strong>交给作者前，再想三个问题。</strong>同一次提交重试后，客服应看到几张工单？客户端应拿到哪个编号？两次独立提交即使正文相同，是否仍能分别创建？如果你的测试只断言“第二次返回 2xx”，试着给出一个测试通过、业务却出错的例子。</p>
-  <p><strong>把这四句话发到聊天里。</strong>我会根据你的事件顺序和验收断言给反馈。下一次先闭卷回忆“客户端超时可能对应哪两种写入结果”，再把它变成真实数据库上的集成测试。</p>
+  <h2>动手练习：给同事回四句话</h2>
+  <p>假设你来审这段代码。按下面四个问题各写一句，再把四句话发到聊天里。</p>
+  <ol>
+    <li><strong>这段代码现在能合并吗？</strong> 说清你担心客服会看到什么。</li>
+    <li><strong>问题怎么发生？</strong> 按顺序写出第一次保存、网关超时和第二次保存。</li>
+    <li><strong>服务怎么认出这是上一次报修？</strong> 想想重发时要带上什么，用户另报一台打印机时又该换什么。</li>
+    <li><strong>怎么测才算修好了？</strong> 让第一次请求保存成功，再故意让回复晚到。重发后查工单条数，也核对页面拿到的编号。</li>
+  </ol>
+  <details>
+    <summary>第三句没思路？看一个例子</summary>
+    <p>点“提交”时，页面先给这次报修分配一个标记，比如 <code>R-7</code>。页面重发时继续带 R-7。用户另填一张单时才换成 R-8，哪怕两张单的正文都写着“打印机离线”。这个标记常叫作<strong>幂等键</strong>。</p>
+    <p>服务把标记和工单编号一起保存。数据库用唯一约束保证，同一公司、同一报修人的 R-7 最多对应一张单，即使两个请求同时到也一样。同样内容带着 R-7 再来时，服务把已有的工单编号还给页面。</p>
+  </details>
+  <p><strong>写完自己核对。</strong>第一次已经建好 T-41，重发后，库里应该只有这一张，页面也应该拿到 T-41。再单独报修另一台打印机，即使正文一样，也应该拿到新编号。你的测试能分清这两种情况吗？</p>
 
-  <footer><strong>课后只读一节</strong><p>HTTP 的“幂等”描述多次相同请求对服务器的预期效果。读 §9.2.2，找出客户端在什么条件下可以自动重试原本非幂等的方法。回到代码，指出这个接口目前缺少哪项保证。<a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2">RFC 9110 · Idempotent Methods</a></p><a href="../reference/roadmap.html#phases">查看六个阶段的验收题</a></footer>
+  <p>下次开始时，先合上这页，说说页面超时后，工单可能处于哪两种情况。接下来就用数据库里的记录验证你的判断。</p>
+
+  <footer>
+    <strong>想看看 HTTP 标准怎么说？</strong>
+    <p>多次发出同一个请求，预期效果和发一次一样，这叫“幂等”。带着一个问题读标准：页面凭什么知道这个创建请求可以安全重发？<a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2">读 HTTP 标准第 9.2.2 节</a> · <a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.5">查 504 的含义</a></p>
+    <a href="../reference/roadmap.html#phases">回到路线，查看后面的练习</a>
+  </footer>
 </main>
 <script>
   const decision = document.getElementById("decision");
   const feedback = document.getElementById("feedback");
   const messages = {
-    rolledback: "再看一次 09:00:00.080。网关只知道自己的等待超时。哪条数据库证据才能说明事务已经回滚？",
-    unknown: "判断正确。你还需要按这次业务操作核查提交结果。下面请写出一个会重复建单的事件顺序。",
-    committed: "“开始创建”之后仍可能发生校验失败、回滚或进程中断。找找现有记录中是否有提交成功的证据。"
+    committed: "“开始创建”之后，保存还有可能失败。日志里哪一句能证明数据库已经存好了？",
+    rolledback: "网关等超时时，数据库可能已经存好了，工单服务也可能还在处理。试着从数据库这一侧再想一次。",
+    unknown: "对。504 说明网关等答复超时了。要知道工单是否建好，还得核对这次报修在数据库里的记录。"
   };
   decision.addEventListener("submit", (event) => {
     event.preventDefault();
