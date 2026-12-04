@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第二课 · 工单什么时候才算存好了？</title>
+  <link rel="stylesheet" href="../assets/course.css">
+  <script defer src="../assets/ticket-sql-lab.js"></script>
+</head>
+<body>
+<main>
+  <nav aria-label="课程导航"><a href="0001-timeout.html">上一课</a><a href="../reference/roadmap.html">学习路线</a><a href="#experiment">开始实验</a></nav>
+  <header>
+    <p class="meta">第 2 课 · 约 25 分钟</p>
+    <h1>工单什么时候才算存好了？</h1>
+    <p class="lead">上节课，打印机的报修编号是 <code>R-7</code>，建好的工单编号是 <code>T-41</code>。今天你来扮演工单服务，亲手存这张单，再试一次重发。</p>
+  </header>
+
+  <h2>先认一下这张表</h2>
+  <p>可以把数据库表先想成一张表格。我们的表叫 <code>tickets</code>，每行是一张工单。<code>id</code> 是工单编号，<code>request_key</code> 是页面带过来的报修标记，<code>title</code> 是报修内容。SQL 就是你用来告诉数据库“帮我写一行”或“帮我查几行”的语句。</p>
+  <p>这节课只用同一家公司的同一位报修人，直接给 <code>request_key</code> 加了<strong>唯一约束</strong>。同一个标记在这张表里最多出现一次。等做多家公司时，再用公司、报修人和报修标记一起判定。</p>
+
+  <h2 id="experiment">动手查第一张工单</h2>
+  <p>页面里有一套临时 PostgreSQL，首次运行需要联网，刷新后会从空表开始。先运行框里这条 <code>SELECT</code>，它的意思是“从工单表查出这三列”。下面每一步都回到这个框里，替换成那一步的 SQL 再运行。</p>
+  <form id="sql-lab" class="screen-only">
+    <label for="sql"><strong>要运行的 SQL</strong></label>
+    <textarea id="sql" rows="4" spellcheck="false" autocapitalize="off" required>SELECT id, request_key, title FROM tickets;</textarea>
+    <div class="sql-actions">
+      <button id="run-sql" type="submit">运行 SQL</button>
+      <button id="reset-sql" type="button" class="sql-reset">重开实验</button>
+    </div>
+    <pre id="sql-result" tabindex="0" role="region" aria-label="数据库结果" aria-live="polite">运行后在这里看结果。</pre>
+  </form>
+  <noscript><p>在浏览器启用 JavaScript 后，可以在页面里运行 SQL。也可以展开下方的建表语句，用你自己的 PostgreSQL 跟做。</p></noscript>
+  <details>
+    <summary>查看建表语句，或在自己的 PostgreSQL 里跟做</summary>
+    <p>在一个空的练习库里先执行这段。已经有 <code>tickets</code> 表的话，换一个练习库。下面的语句按顺序运行，使用同一次连接。</p>
+    <pre><code id="ticket-schema">CREATE TABLE tickets (
+  id text PRIMARY KEY,
+  request_key text NOT NULL UNIQUE,
+  title text NOT NULL
+);</code></pre>
+  </details>
+
+  <h3>1. 先写一张单，再撤回</h3>
+  <p><code>BEGIN</code> 告诉数据库“开始一笔事务”。这笔事务里的改动最终可以一起确认，也可以一起撤销。下面的 <code>INSERT</code> 往表里加一行。先一块一块地运行，停在第一块的查询结果。你猜下一步撤销后还能查到 <code>T-41</code> 吗？</p>
+  <pre><code>BEGIN;
+INSERT INTO tickets (id, request_key, title)
+VALUES ('T-41', 'R-7', '打印机坏了');
+SELECT id, request_key, title FROM tickets;</code></pre>
+  <p>用 <code>ROLLBACK</code> 撤销这笔事务，再查一遍。</p>
+  <pre><code>ROLLBACK;
+SELECT id, request_key, title FROM tickets;</code></pre>
+  <p>第一次查询能看到你在这笔事务里刚写的那一行。撤销后，表又空了。<strong>写入语句跑成功了，而且自己查得到，这两件事都可以发生在提交之前。</strong></p>
+
+  <h3>2. 再写一遍，这次确认保存</h3>
+  <p>还是这张工单。这次用 <code>COMMIT</code> 提交事务，然后再查询。先猜一下，两次查询哪里会不一样？</p>
+  <pre><code>BEGIN;
+INSERT INTO tickets (id, request_key, title)
+VALUES ('T-41', 'R-7', '打印机坏了');
+COMMIT;
+SELECT id, request_key, title FROM tickets;</code></pre>
+  <p>这次事务已经结束，查得到 <code>T-41</code>。回到上节课，如果网关在这之后回了 504，用户依然没收到工单号，表里的 <code>T-41</code> 已经提交了。</p>
+
+  <h3>3. 假装前端超时重发</h3>
+  <p>服务又收到了 <code>R-7</code>，尝试用一个新编号 <code>T-42</code> 建单。<code>ON CONFLICT (request_key) DO NOTHING</code> 的意思是“如果报修标记已经用过，就跳过这次插入”。先跑插入，再查这个标记对应的工单。</p>
+  <pre><code>INSERT INTO tickets (id, request_key, title)
+VALUES ('T-42', 'R-7', '打印机坏了')
+ON CONFLICT (request_key) DO NOTHING;
+
+SELECT id, request_key, title
+FROM tickets WHERE request_key = 'R-7';</code></pre>
+  <p>看一下结果里的写入行数和查询到的工单号。数据库负责挡住重复插入，应用拿到查询结果以后，才有工单号可以回给前端。</p>
+
+  <h2 id="exercise">换你来报修第二台打印机</h2>
+  <p>新报修的正文还是“打印机坏了”，工单编号用 <code>T-42</code>。只改上一步插入语句里代表报修标记的那个值，然后查整张表。</p>
+  <ol>
+    <li>你把哪个值改成了什么？</li>
+    <li><code>R-7</code> 重发时写入了几行？查到哪张单？</li>
+    <li>第二台打印机也报修后，表里有哪些工单？</li>
+  </ol>
+  <details>
+    <summary>做完再核对</summary>
+    <p>新报修用 <code>R-8</code>。重发 <code>R-7</code> 时写入 0 行，查到 <code>T-41</code>。新报修以后，表里有 <code>R-7 → T-41</code> 和 <code>R-8 → T-42</code> 两行。</p>
+  </details>
+
+  <footer>
+    <p>可以把三条观察结果发到聊天里。接下来我们会让 Node.js 服务自己执行这些语句，再从浏览器发一次请求。</p>
+    <a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL 事务教程</a> · <a href="https://www.postgresql.org/docs/current/sql-insert.html">INSERT 文档</a> · <a href="https://pglite.dev/docs/">浏览器实验使用的 PGlite</a>
+  </footer>
+</main>
+</body>
+</html>

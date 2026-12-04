@@ -13,4 +13,4 @@
 
 每节课围绕工单系统里的一个问题来学，用到哪段语法就查哪段。每周花多少时间、哪些练习要换成目标公司的技术栈，跟着实际进度和投递情况调整。
 
-[先做第一课：提交超时了，工单建好了吗？](lessons/0001-timeout.html) · [查看 12 周学习路线](reference/roadmap.html)
+[第一课：提交超时了，工单建好了吗？](lessons/0001-timeout.html) · [第二课：工单什么时候才算存好了？](lessons/0002-ticket-write.html) · [查看 12 周学习路线](reference/roadmap.html)

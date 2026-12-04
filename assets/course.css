@@ -37,6 +37,10 @@ legend { font-weight: 700; }
 label { display: block; margin: .35rem 0; cursor: pointer; }
 input { accent-color: var(--accent); }
 button, .action { display: inline-block; background: var(--accent); color: white; border: 0; border-radius: .25rem; padding: .55rem .95rem; font: inherit; cursor: pointer; text-decoration: none; }
+#sql-lab textarea { display: block; width: 100%; resize: vertical; padding: .75rem; border: 1px solid var(--muted); border-radius: .25rem; background: white; color: var(--ink); font: .9rem/1.6 ui-monospace, Consolas, "Microsoft YaHei", monospace; }
+.sql-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.sql-reset { background: var(--wash); color: var(--accent); }
+.sql-actions button:disabled { opacity: .55; cursor: wait; }
 :focus-visible { outline: 3px solid #a13c10; outline-offset: 3px; }
 .feedback { font-weight: 600; }
 .feedback:empty { display: none; }
